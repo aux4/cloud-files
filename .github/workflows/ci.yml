@@ -28,6 +28,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install the protected system host for Files tests
+        if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: ./.github/actions/install-system-host
+        with:
+          client_id: ${{ secrets.AUX4_PUBLISHER_CLIENT_ID }}
+          client_secret: ${{ secrets.AUX4_PUBLISHER_CLIENT_SECRET }}
       - uses: aux4/action@v1
         with:
           command: test

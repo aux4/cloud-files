@@ -30,8 +30,15 @@ jobs:
     steps:
       - name: Checkout reviewed main
         uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - name: Run Files regression suite
         run: node --test test/*.test.mjs
+      - name: Install the protected system host for Files tests
+        uses: ./.github/actions/install-system-host
+        with:
+          client_id: ${{ secrets.AUX4_PUBLISHER_CLIENT_ID }}
+          client_secret: ${{ secrets.AUX4_PUBLISHER_CLIENT_SECRET }}
       - name: Run package tests without publishing
         uses: aux4/action@d20926069ceafd632f4f2c6d1ff952005cc91486 # v1
         with:
