@@ -10,8 +10,6 @@ The scope shares 1 GB of included storage across its users, virtual machines and
 
 Usage billing starts at the effective time shown to the scope owner, after acceptance and verification of the scope's opening storage balance. Existing files count toward usage from that time. Earlier storage time is excluded.
 
-## Changes to the plan
-
 ## Downloads
 
 Normal downloads are included in the storage price and have no separate per-download or bandwidth charge at launch. Downloads require the authenticated Files app or Cloud API and use a short-lived signed response. A separate transfer price would require a new plan and terms and new scope-owner acceptance. Excessive automated transfer may be rate limited under fair-use protections.

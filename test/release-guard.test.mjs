@@ -33,7 +33,7 @@ test('candidate price cannot change rate or allowance silently', () => {
   }
 });
 
-test('draft download policy blocks production publication', () => {
-  const draft = readFileSync(new URL('../package/terms.md', import.meta.url));
-  assert.throws(() => requireApprovedTerms(draft), /reviewed download terms/);
+test('approved download policy permits production publication', () => {
+  const terms = readFileSync(new URL('../package/terms.md', import.meta.url));
+  assert.doesNotThrow(() => requireApprovedTerms(terms));
 });

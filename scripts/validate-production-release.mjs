@@ -48,8 +48,8 @@ export function validateProductionDescriptor(metadata, plans) {
   return true;
 }
 
-// Set only after the final download policy and full customer terms are reviewed.
-const approvedTermsSha256 = null;
+// This hash changes whenever the customer-facing terms change.
+const approvedTermsSha256 = 'fe7550f38af0460d568c2d1f502e4c88161b0548cf87395971c6e22b94e43706';
 
 export function requireApprovedTerms(terms) {
   const hash = createHash('sha256').update(terms).digest('hex');

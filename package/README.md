@@ -17,6 +17,8 @@ This is one scope invoice. The usage view shows each user's and workload's contr
 
 ## Usage
 
+Files is listed in the Hub and runs on the Cloud-managed `system:aux4/platform` host. The builder installs the protected Platform package using its authorized system reader.
+
 Open the `files` VM URL to use the built-in Files app. The app is served by `aux4/platform` from this same package and lets each signed-in user:
 
 - browse their own folders;
