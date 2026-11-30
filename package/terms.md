@@ -12,7 +12,7 @@ Usage billing starts at the effective time shown to the scope owner, after accep
 
 ## Downloads
 
-Normal downloads are included in the storage price and have no separate per-download or bandwidth charge at launch. Downloads require the authenticated Files app or Cloud API and use a short-lived signed response. A separate transfer price would require a new plan and terms and new scope-owner acceptance. Excessive automated transfer may be rate limited under fair-use protections.
+Normal downloads are included in the storage price and have no separate per-download or bandwidth charge at launch. Downloads require the authenticated Files app or Cloud API and use a short-lived signed response. A separate transfer price would require a new plan and terms and new scope-owner acceptance.
 
 ## Changes to the plan
 
