@@ -1,0 +1,29 @@
+name: Publish Package to Dev Hub
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish-dev:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: aux4/action@v1
+        with:
+          command: lint
+          strict: 'true'
+      - name: Publish the selected package to the dev Hub
+        working-directory: package
+        env:
+          AUX4_ACCESS_TOKEN: ${{ secrets.AUX4_DEV_ACCESS_TOKEN }}
+          AUX4_REGISTRY_URL: https://dev.api.hub.aux4.io/v1/packages
+          AUX4_SSO_URL: https://dev.sso.aux4.io
+        run: |
+          set -euo pipefail
+          test -n "$AUX4_ACCESS_TOKEN"
+          aux4 aux4 releaser dev-publish --dir .
