@@ -83,7 +83,7 @@ test("large personal downloads reassemble bounded ranges into the browser save s
     abort: async () => {}
   }) });
   globalThis.fetch = async (_url, options) => {
-    ranges.push({ range: options.headers.Range, ifRange: options.headers["If-Range"] });
+    ranges.push({ range: options.headers.Range, ifRange: options.headers["If-Range"], ifMatch: options.headers["If-Match"] });
     const start = ranges.length === 1 ? 0 : 3;
     return new Response(start === 0 ? "abc" : "def", {
       status: 206,
@@ -92,9 +92,32 @@ test("large personal downloads reassemble bounded ranges into the browser save s
   };
   try {
     await browser._download({ name: "large.bin", path: "large.bin" }, { preventDefault() {} });
-    assert.deepEqual(ranges, [{ range: "bytes=0-1048575", ifRange: undefined }, { range: "bytes=3-1048578", ifRange: '"version-1"' }]);
+    assert.deepEqual(ranges, [{ range: "bytes=0-1048575", ifRange: undefined, ifMatch: undefined }, { range: "bytes=3-1048578", ifRange: '"version-1"', ifMatch: '"version-1"' }]);
     assert.deepEqual(writes, ["abc", "def"]);
     assert.match(browser._message, /downloaded/);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalPicker === undefined) delete globalThis.showSaveFilePicker;
+    else globalThis.showSaveFilePicker = originalPicker;
+  }
+});
+
+test("empty personal files use one un-ranged request", async () => {
+  const browser = component();
+  const originalFetch = globalThis.fetch;
+  const originalPicker = globalThis.showSaveFilePicker;
+  let calls = 0;
+  let closed = false;
+  globalThis.showSaveFilePicker = async () => ({ createWritable: async () => ({ write: async () => {}, close: async () => { closed = true; }, abort: async () => {} }) });
+  globalThis.fetch = async (_url, options) => {
+    calls++;
+    assert.equal(options.headers, undefined);
+    return new Response("", { status: 200 });
+  };
+  try {
+    await browser._download({ name: "empty.bin", path: "empty.bin", size: 0 }, { preventDefault() {} });
+    assert.equal(calls, 1);
+    assert.equal(closed, true);
   } finally {
     globalThis.fetch = originalFetch;
     if (originalPicker === undefined) delete globalThis.showSaveFilePicker;

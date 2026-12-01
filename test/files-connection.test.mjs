@@ -77,7 +77,8 @@ test('personal download surfaces the server-owned allowance decision', async () 
     const result = JSON.parse((await run('node', [script, 'download', JSON.stringify({ sub: 'alice' }), 'docs/report.pdf'], {
       env: { ...process.env, AUX4_CLOUD_API_URL: `http://127.0.0.1:${server.address().port}`, AUX4_CLOUD_SCOPE: 'scope-a', AUX4_ACCESS_TOKEN: 'delegated-test' }
     })).stdout);
-    assert.equal(result.error, 'This scope has reached its shared download allowance.');
+    assert.equal(result.statusCode, 429);
+    assert.equal(JSON.parse(result.body).error, 'This scope has reached its shared download allowance.');
   } finally {
     await new Promise(resolve => server.close(resolve));
   }
@@ -88,8 +89,10 @@ test('personal download forwards a bounded Range and response range headers', as
   const { promisify } = await import('node:util');
   const run = promisify(execFile);
   let receivedRange;
+  let receivedAccept;
   const server = createServer((req, res) => {
     receivedRange = req.headers.range;
+    receivedAccept = req.headers.accept;
     res.writeHead(206, { 'content-type': 'application/octet-stream', 'content-range': 'bytes 0-2/6', 'content-length': '3', 'accept-ranges': 'bytes' });
     res.end('abc');
   });
@@ -100,9 +103,31 @@ test('personal download forwards a bounded Range and response range headers', as
       env: { ...process.env, AUX4_CLOUD_API_URL: `http://127.0.0.1:${server.address().port}`, AUX4_CLOUD_SCOPE: 'scope-a', AUX4_ACCESS_TOKEN: 'delegated-test' }
     })).stdout);
     assert.equal(receivedRange, 'bytes=0-2');
+    assert.equal(receivedAccept, 'application/octet-stream');
     assert.equal(result.statusCode, 206);
     assert.equal(result.headers['content-range'], 'bytes 0-2/6');
     assert.equal(result.body, Buffer.from('abc').toString('base64'));
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+});
+
+test('personal download preserves a version conflict status envelope', async () => {
+  const { execFile } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  const run = promisify(execFile);
+  const server = createServer((_req, res) => {
+    res.writeHead(412, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ error: 'File changed while downloading.' }));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const script = new URL('../package/lib/cloud-files-app.mjs', import.meta.url).pathname;
+  try {
+    const result = JSON.parse((await run('node', [script, 'download', JSON.stringify({ sub: 'alice' }), 'docs/report.bin', JSON.stringify({ Range: 'bytes=0-2', 'If-Match': '"old"' })], {
+      env: { ...process.env, AUX4_CLOUD_API_URL: `http://127.0.0.1:${server.address().port}`, AUX4_CLOUD_SCOPE: 'scope-a', AUX4_ACCESS_TOKEN: 'delegated-test' }
+    })).stdout);
+    assert.equal(result.statusCode, 412);
+    assert.equal(JSON.parse(result.body).error, 'File changed while downloading.');
   } finally {
     await new Promise(resolve => server.close(resolve));
   }
@@ -116,5 +141,6 @@ test('personal download rejects malformed or multi-range requests before transpo
   const result = JSON.parse((await run('node', [script, 'download', JSON.stringify({ sub: 'alice' }), 'docs/report.bin', JSON.stringify({ Range: 'bytes=0-2,4-5' })], {
     env: { ...process.env, AUX4_CLOUD_API_URL: 'http://127.0.0.1:9', AUX4_CLOUD_SCOPE: 'scope-a', AUX4_ACCESS_TOKEN: 'delegated-test' }
   })).stdout);
-  assert.equal(result.error, 'Invalid range header');
+  assert.equal(result.statusCode, 400);
+  assert.equal(JSON.parse(result.body).error, 'Invalid range header');
 });

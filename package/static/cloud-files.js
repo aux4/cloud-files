@@ -394,17 +394,36 @@ export function register(engine) {
       this._busy = true;
       this._notify(`Preparing ${file.name}…`);
       try {
+        if (!writable && Number.isSafeInteger(file.size) && file.size > fallbackLimit) throw new Error("This browser cannot save files larger than 64 MB without a file save dialog.");
         if (typeof savePicker === "function") {
           picker = await savePicker({ suggestedName: file.name || "download" });
           writable = await picker.createWritable();
         }
         const url = this._downloadUrl(file);
+        if (file.size === 0) {
+          const response = await fetch(url, { signal: controller.signal });
+          if (!response.ok) throw new Error(`Cloud Files returned unexpected status ${response.status}.`);
+          await readBody(response);
+          if (writable) await writable.close();
+          else {
+            const blob = new Blob(fallbackChunks, { type: "application/octet-stream" });
+            const objectUrl = URL.createObjectURL(blob);
+            const anchor = document.createElement("a");
+            anchor.href = objectUrl; anchor.download = file.name || "download"; anchor.click();
+            setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
+          }
+          this._notify(`${file.name} downloaded.`);
+          return;
+        }
         let start = 0;
         let total = null;
         let version = null;
         while (true) {
           const requestHeaders = { Range: `bytes=${start}-${start + chunkSize - 1}` };
-          if (version) requestHeaders["If-Range"] = version;
+          if (version) {
+            requestHeaders["If-Range"] = version;
+            requestHeaders["If-Match"] = version;
+          }
           const response = await fetch(url, { headers: requestHeaders, signal: controller.signal });
           if (!response.ok) {
             let detail = "Download failed.";
