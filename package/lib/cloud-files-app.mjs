@@ -49,6 +49,12 @@ function cloudConfig() {
   return { base, scope, token };
 }
 
+function httpError(message, statusCode) {
+  const error = new Error(message);
+  error.statusCode = statusCode;
+  return error;
+}
+
 function encodePath(path) {
   return cleanPath(path).split("/").filter(Boolean).map(encodeURIComponent).join("/");
 }
@@ -164,11 +170,11 @@ function forwardedDownloadHeaders(value) {
   const input = parseJson(value, {});
   if (!input || typeof input !== "object" || Array.isArray(input)) return {};
   const output = {};
-  for (const name of ["range", "if-range"]) {
+  for (const name of ["range", "if-range", "if-match"]) {
     const value = input[name] ?? input[name[0].toUpperCase() + name.slice(1)];
     if (value === undefined) continue;
-    if (typeof value !== "string" || value.length > 256) throw new Error(`Invalid ${name} header`);
-    if (name === "range" && !/^bytes=(?:\d+-\d+|\d+-|-\d+)$/.test(value)) throw new Error("Invalid range header");
+    if (typeof value !== "string" || value.length > 256) throw httpError(`Invalid ${name} header`, 400);
+    if (name === "range" && !/^bytes=(?:\d+-\d+|\d+-|-\d+)$/.test(value)) throw httpError("Invalid range header", 400);
     output[name] = value;
   }
   return output;
@@ -193,7 +199,7 @@ async function downloadFile(pathValue, headersValue) {
   const { token } = cloudConfig();
   const forwarded = forwardedDownloadHeaders(headersValue);
   const response = await fetch(filesUrl(path), {
-    headers: { Authorization: `Bearer ${token}`, ...forwarded },
+    headers: { Authorization: `Bearer ${token}`, Accept: "application/octet-stream", ...forwarded },
     redirect: "manual"
   });
   const location = response.headers.get("location");
@@ -212,9 +218,9 @@ async function downloadFile(pathValue, headersValue) {
       message = body.error || body.message || text;
     } catch {}
     if (response.status === 429) {
-      throw new Error(message || "This scope has reached its shared download allowance. Downloads resume when the allowance resets.");
+      throw httpError(message || "This scope has reached its shared download allowance. Downloads resume when the allowance resets.", response.status);
     }
-    throw new Error(message || `Cloud Files returned ${response.status}`);
+    throw httpError(message || `Cloud Files returned ${response.status}`, response.status);
   }
   return downloadEnvelope(path, Buffer.from(await response.arrayBuffer()), response.headers.get("content-type") || "application/octet-stream", response.status, responseDownloadHeaders(response));
 }
@@ -252,5 +258,14 @@ try {
   else throw new Error(`Unknown action: ${action || "(empty)"}`);
   output(result);
 } catch (error) {
-  output({ error: error.message || String(error) });
+  if (action === "download" && Number.isInteger(error?.statusCode)) {
+    output({
+      statusCode: error.statusCode,
+      headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store" },
+      isBase64Encoded: false,
+      body: JSON.stringify({ error: error.message || String(error) })
+    });
+  } else {
+    output({ error: error.message || String(error) });
+  }
 }
