@@ -62,22 +62,6 @@ jobs:
           }
           const names = Object.keys(plans.plans || {});
           if (names.length === 0) throw new Error('at least one production plan is required');
-          if (plans.schemaVersion !== 1 || !plans.metrics || typeof plans.metrics !== 'object' || Object.keys(plans.metrics).length !== 1) {
-            throw new Error('plans.json must contain schemaVersion 1 and one metric');
-          }
-          const metric = plans.metrics['storage-bytes'];
-          const unit = metric && metric.unit;
-          if (metric.type !== 'gauge' || unit.base !== 'byte' || unit.display !== 'GB' || unit.baseUnitsPerDisplayUnit !== 1000000000 || !Number.isSafeInteger(unit.decimals) || unit.decimals < 0) {
-            throw new Error('storage-bytes must declare a normalized safe byte/GB unit');
-          }
-          for (const [name, plan] of Object.entries(plans.plans)) {
-            const price = plan.price;
-            if (!price || Object.hasOwn(price, 'monthly')) throw new Error(`plan ${name} must use GB-month metering, not fixed monthly pricing`);
-            const meter = price.metered;
-            if (!meter || Object.keys(meter).sort().join(',') !== 'includedBytes,microCentsPerUnit,unit' || meter.unit !== 'gb-month' || !Number.isSafeInteger(meter.microCentsPerUnit) || meter.microCentsPerUnit <= 0 || !Number.isSafeInteger(meter.includedBytes) || meter.includedBytes < 0) {
-              throw new Error(`plan ${name} must contain the approved GB-month metered descriptor; production rate is not set`);
-            }
-          }
           const remote = execFileSync('git', ['config', '--get', 'remote.origin.url'], {encoding: 'utf8'}).trim();
           const publicRemotes = new Set(['https://github.com/aux4/cloud-files', 'git@github.com:aux4/cloud-files']);
           if (!publicRemotes.has(remote.replace(/\.git$/, ''))) {

@@ -29,6 +29,7 @@ export function validateProductionDescriptor(metadata, plans) {
     if (!meter || typeof meter !== 'object' || Array.isArray(meter)) {
       throw new Error(`plan ${name} must have an approved metered descriptor; production rate is not set`);
     }
+    if (Object.keys(price).length !== 1) throw new Error('Files downloads cannot have an overage price');
     if (Object.keys(meter).sort().join(',') !== 'includedBytes,microCentsPerUnit,unit') {
       throw new Error(`plan ${name} metered descriptor has unsupported fields`);
     }
@@ -45,11 +46,27 @@ export function validateProductionDescriptor(metadata, plans) {
       usage.price.metered.includedBytes !== 1_000_000_000 || usage.limits?.['storage-bytes'] !== -1) {
     throw new Error('expected one scope usage plan at $0.10 per decimal GB-month above the included 1 GB');
   }
+  const metrics = plans.metrics || {};
+  const downloadGB = usage.limits['download-bytes'];
+  if (Object.keys(metrics).sort().join(',') !== 'download-bytes,storage-bytes' ||
+      Object.keys(usage.limits).sort().join(',') !== 'download-bytes,storage-bytes' ||
+      !Number.isSafeInteger(downloadGB) || downloadGB <= 0 || !Number.isSafeInteger(downloadGB * 1_000_000_000)) {
+    throw new Error('Files requires a finite positive scope download allowance in bytes');
+  }
+  for (const [key, expectedType] of [['storage-bytes', 'gauge'], ['download-bytes', 'counter']]) {
+    const metric = metrics[key];
+    const unit = metric?.unit;
+    if (metric?.type !== expectedType || unit?.base !== 'byte' || unit.display !== 'GB' ||
+        unit.baseUnitsPerDisplayUnit !== 1_000_000_000 || !Number.isInteger(unit.decimals) ||
+        unit.decimals < 0 || unit.decimals > 6) {
+      throw new Error(`Invalid decimal byte metric for ${key}`);
+    }
+  }
   return true;
 }
 
-// This hash changes whenever the customer-facing terms change.
-const approvedTermsSha256 = 'c465cdb12c8e54c1363d4a149e4af53812f125071a62c87612917097dd2d05e9';
+// Set only after the exact hard-allowance terms are reviewed for release.
+const approvedTermsSha256 = null;
 
 export function requireApprovedTerms(terms) {
   const hash = createHash('sha256').update(terms).digest('hex');
