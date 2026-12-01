@@ -11,15 +11,16 @@ export function filesConnection(env = process.env) {
   const managed = typeof env.AUX4_CLOUD_SCOPE === 'string' && env.AUX4_CLOUD_SCOPE.trim() !== '' &&
     typeof env.AUX4_CLOUD_API_URL === 'string' && env.AUX4_CLOUD_API_URL.trim() !== '';
   const apiUrl = managed ? serviceUrl(env.AUX4_CLOUD_API_URL) : null;
-  let channelAdmissionUrl = null;
-  if (env.AUX4_CLOUD_CHANNEL_ADMISSION_URL) {
-    channelAdmissionUrl = serviceUrl(env.AUX4_CLOUD_CHANNEL_ADMISSION_URL);
-    if (!apiUrl || new URL(channelAdmissionUrl).origin !== new URL(apiUrl).origin) throw new Error('Cloud channel admission must use the configured Cloud API origin.');
-  }
+  const apiHost = apiUrl ? new URL(apiUrl).hostname : '';
+  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(apiHost);
+  if (managed && !loopback && !['api.aux4.cloud', 'dev.api.aux4.cloud'].includes(apiHost)) throw new Error('Cloud API destination is not an approved aux4 Cloud host.');
+  const channelAdmissionUrl = managed ? `${apiUrl}/v1/${encodeURIComponent(env.AUX4_CLOUD_SCOPE.trim())}/files/channel-downloads` : null;
   return { backend, managed, ...(apiUrl ? {apiUrl} : {}), ...(channelAdmissionUrl ? {channelAdmissionUrl} : {}), ...(backend === 'cloud' ? {url:serviceUrl(env.FILES_SERVICE_URL)} : {}), ...(env.FILES_CHAT_SERVICE_URL ? {chatUrl:serviceUrl(env.FILES_CHAT_SERVICE_URL)} : {}) };
 }
 export async function admitChannelDownload(connection, {channelId, attachmentId, bytes, sha256, userId} = {}) {
-  if (!connection?.managed || !connection.channelAdmissionUrl || !connection.apiUrl || !process.env.CLOUD_SYNC_TOKEN || !process.env.AUX4_ACCESS_TOKEN) {
+  const host = connection?.apiUrl ? new URL(connection.apiUrl).hostname : '';
+  const loopbackTest = ['localhost','127.0.0.1','[::1]'].includes(host) && process.env.AUX4_CLOUD_TEST_MODE === '1';
+  if (!connection?.managed || !connection.channelAdmissionUrl || !connection.apiUrl || (!['api.aux4.cloud','dev.api.aux4.cloud'].includes(host) && !loopbackTest) || !process.env.CLOUD_SYNC_TOKEN || !process.env.AUX4_ACCESS_TOKEN || !process.env.AUX4_CLOUD_CHANNEL_PROOF || !process.env.AUX4_CLOUD_DEPLOY_ID) {
     const e = new Error('Cloud-managed channel downloads require a trusted metered Files binding.'); e.statusCode = 503; e.publicMessage = 'Channel attachment downloads are temporarily unavailable.'; throw e;
   }
   if (!Number.isSafeInteger(bytes) || bytes <= 0 || typeof sha256 !== 'string' || !/^[0-9a-f]{64}$/u.test(sha256)) {
@@ -27,7 +28,7 @@ export async function admitChannelDownload(connection, {channelId, attachmentId,
   }
   let response;
   try {
-    response = await fetch(connection.channelAdmissionUrl, {method:'POST', headers:{'Content-Type':'application/json','Accept':'application/json','Authorization':`Bearer ${process.env.AUX4_ACCESS_TOKEN}`,'X-Aux4-Machine-Key':process.env.CLOUD_SYNC_TOKEN}, body:JSON.stringify({bytes}), redirect:'error', cache:'no-store', signal:AbortSignal.timeout(12000)});
+    response = await fetch(connection.channelAdmissionUrl, {method:'POST', headers:{'Content-Type':'application/json','Accept':'application/json','Authorization':`Bearer ${process.env.AUX4_ACCESS_TOKEN}`,'X-Aux4-Machine-Key':process.env.CLOUD_SYNC_TOKEN,'X-Aux4-Channel-Proof':process.env.AUX4_CLOUD_CHANNEL_PROOF,'X-Aux4-Deploy-Id':process.env.AUX4_CLOUD_DEPLOY_ID}, body:JSON.stringify({bytes}), redirect:'error', cache:'no-store', signal:AbortSignal.timeout(12000)});
   } catch { const e = new Error('Cloud channel admission is unavailable.'); e.statusCode = 503; e.publicMessage = 'Channel attachment downloads are temporarily unavailable.'; throw e; }
   let detail = null; try { const parsed = await response.clone().json(); detail = typeof parsed?.error === 'string' ? parsed.error : null; } catch {}
   if (!response.ok) {
