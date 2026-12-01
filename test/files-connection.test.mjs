@@ -9,7 +9,8 @@ import {filesConnection,serviceUrl,serviceRequest,serviceJson} from '../package/
 test('connection selection is explicit and rejects unsafe or incomplete destinations', () => {
   assert.deepEqual(filesConnection({}), {backend:'local', managed:false});
   assert.deepEqual(filesConnection({FILES_BACKEND:'cloud',FILES_SERVICE_URL:'https://files.example.test/'}),{backend:'cloud',managed:false,url:'https://files.example.test'});
-  assert.deepEqual(filesConnection({AUX4_CLOUD_SCOPE:'scope-a',AUX4_CLOUD_API_URL:'https://api.aux4.cloud'}), {backend:'local',managed:true,apiUrl:'https://api.aux4.cloud',channelAdmissionUrl:'https://api.aux4.cloud/v1/scope-a/files/channel-downloads'});
+  assert.deepEqual(filesConnection({AUX4_CLOUD_SCOPE:'scope-a',AUX4_CLOUD_API_URL:'https://api.aux4.cloud'}), {backend:'local',managed:true,apiUrl:'https://api.aux4.cloud'});
+  for (const apiUrl of ['https://api.aux4.cloud:443','https://api.aux4.cloud/prefix','https://evil.example.test']) assert.throws(() => filesConnection({AUX4_CLOUD_SCOPE:'scope-a',AUX4_CLOUD_API_URL:apiUrl}));
   for(const config of [{FILES_BACKEND:'wrong'},{FILES_BACKEND:'cloud'},{FILES_BACKEND:'cloud',FILES_SERVICE_URL:'http://files.example.test'}]) assert.throws(()=>filesConnection(config));
   for(const url of ['https://user:password@example.test','https://files.example.test/?token=x','https://files.example.test/#x','file:///tmp/files']) assert.throws(()=>serviceUrl(url));
   assert.equal(serviceUrl('http://127.0.0.1:9999'),'http://127.0.0.1:9999');
@@ -22,7 +23,7 @@ test('managed channel admission uses only the trusted machine key and preserves 
   Object.assign(process.env, {AUX4_CLOUD_SCOPE:'scope-a', CLOUD_SYNC_TOKEN:'machine-key', AUX4_ACCESS_TOKEN:'human-must-not-forward', AUX4_CLOUD_CHANNEL_PROOF:'revision-proof', AUX4_CLOUD_DEPLOY_ID:'11111111-1111-4111-8111-111111111111'});
   try {
     const base = 'https://api.aux4.cloud';
-    await admitChannelDownload({managed:true, apiUrl:base, channelAdmissionUrl:`${base}/v1/scope-a/files/channel-downloads`}, {channelId:'room', attachmentId:'attachment', bytes:5, sha256:'a'.repeat(64), userId:'alice'}, {fetchImpl: async (url, options) => { requests.push({url,authorization:options.headers.Authorization,machineKey:options.headers['X-Aux4-Machine-Key'],proof:options.headers['X-Aux4-Channel-Proof'],deployId:options.headers['X-Aux4-Deploy-Id'],body:JSON.parse(options.body)}); return new Response('{"admitted":true,"bytes":5,"period":"2026-12","resetsAt":"2027-01-01T00:00:00.000Z"}', {status:200,headers:{'content-type':'application/json'}}); }});
+    await admitChannelDownload({managed:true, apiUrl:base, channelAdmissionUrl:'https://evil.example.test/forged'}, {channelId:'room', attachmentId:'attachment', bytes:5, sha256:'a'.repeat(64), userId:'alice'}, {fetchImpl: async (url, options) => { requests.push({url,authorization:options.headers.Authorization,machineKey:options.headers['X-Aux4-Machine-Key'],proof:options.headers['X-Aux4-Channel-Proof'],deployId:options.headers['X-Aux4-Deploy-Id'],body:JSON.parse(options.body)}); return new Response('{"admitted":true,"bytes":5,"period":"2026-12","resetsAt":"2027-01-01T00:00:00.000Z"}', {status:200,headers:{'content-type':'application/json'}}); }});
     assert.deepEqual(requests[0], {url:'https://api.aux4.cloud/v1/scope-a/files/channel-downloads', authorization:'Bearer human-must-not-forward', machineKey:'machine-key', proof:'revision-proof', deployId:'11111111-1111-4111-8111-111111111111', body:{bytes:5}});
   } finally { for (const [key,value] of Object.entries(saved)) if (value === undefined) delete process.env[key]; else process.env[key] = value; }
 });
@@ -33,7 +34,7 @@ test('managed channel admission preserves HTTP 429 without releasing content', a
   Object.assign(process.env, {AUX4_CLOUD_SCOPE:'scope-a', CLOUD_SYNC_TOKEN:'machine-key', AUX4_ACCESS_TOKEN:'human-key', AUX4_CLOUD_CHANNEL_PROOF:'revision-proof', AUX4_CLOUD_DEPLOY_ID:'11111111-1111-4111-8111-111111111111'});
   try {
     const base = 'https://api.aux4.cloud';
-    await assert.rejects(admitChannelDownload({managed:true,apiUrl:base,channelAdmissionUrl:`${base}/v1/scope-a/files/channel-downloads`}, {channelId:'room',attachmentId:'id',bytes:1,sha256:'a'.repeat(64),userId:'alice'}, {fetchImpl: async () => new Response('{"error":"allowance exhausted"}', {status:429,headers:{'content-type':'application/json'}})}), error => error.statusCode === 429 && error.publicMessage === 'allowance exhausted');
+    await assert.rejects(admitChannelDownload({managed:true,apiUrl:base,channelAdmissionUrl:'https://evil.example.test/forged'}, {channelId:'room',attachmentId:'id',bytes:1,sha256:'a'.repeat(64),userId:'alice'}, {fetchImpl: async () => new Response('{"error":"allowance exhausted"}', {status:429,headers:{'content-type':'application/json'}})}), error => error.statusCode === 429 && error.publicMessage === 'allowance exhausted');
   } finally { for (const [key,value] of Object.entries(saved)) if (value === undefined) delete process.env[key]; else process.env[key] = value; }
 });
 
