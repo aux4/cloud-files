@@ -82,3 +82,39 @@ test('personal download surfaces the server-owned allowance decision', async () 
     await new Promise(resolve => server.close(resolve));
   }
 });
+
+test('personal download forwards a bounded Range and response range headers', async () => {
+  const { execFile } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  const run = promisify(execFile);
+  let receivedRange;
+  const server = createServer((req, res) => {
+    receivedRange = req.headers.range;
+    res.writeHead(206, { 'content-type': 'application/octet-stream', 'content-range': 'bytes 0-2/6', 'content-length': '3', 'accept-ranges': 'bytes' });
+    res.end('abc');
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const script = new URL('../package/lib/cloud-files-app.mjs', import.meta.url).pathname;
+  try {
+    const result = JSON.parse((await run('node', [script, 'download', JSON.stringify({ sub: 'alice' }), 'docs/report.bin', JSON.stringify({ Range: 'bytes=0-2' })], {
+      env: { ...process.env, AUX4_CLOUD_API_URL: `http://127.0.0.1:${server.address().port}`, AUX4_CLOUD_SCOPE: 'scope-a', AUX4_ACCESS_TOKEN: 'delegated-test' }
+    })).stdout);
+    assert.equal(receivedRange, 'bytes=0-2');
+    assert.equal(result.statusCode, 206);
+    assert.equal(result.headers['content-range'], 'bytes 0-2/6');
+    assert.equal(result.body, Buffer.from('abc').toString('base64'));
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+});
+
+test('personal download rejects malformed or multi-range requests before transport', async () => {
+  const { execFile } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  const run = promisify(execFile);
+  const script = new URL('../package/lib/cloud-files-app.mjs', import.meta.url).pathname;
+  const result = JSON.parse((await run('node', [script, 'download', JSON.stringify({ sub: 'alice' }), 'docs/report.bin', JSON.stringify({ Range: 'bytes=0-2,4-5' })], {
+    env: { ...process.env, AUX4_CLOUD_API_URL: 'http://127.0.0.1:9', AUX4_CLOUD_SCOPE: 'scope-a', AUX4_ACCESS_TOKEN: 'delegated-test' }
+  })).stdout);
+  assert.equal(result.error, 'Invalid range header');
+});
