@@ -1,4 +1,4 @@
-import {filesConnection, createRemoteAttachmentStore, serviceJson} from './files-connection.mjs';
+import {filesConnection, createRemoteAttachmentStore, serviceJson, admitChannelDownload} from './files-connection.mjs';
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { homedir } from 'node:os';
@@ -42,13 +42,6 @@ export async function channelFilesService(home = defaultHome()) {
     const result = await chatCommand(home, 'attachment-access', principal, {channelId, attachmentId});
     if (result.error || result.authorized !== true || result.channelId !== channelId || result.userId !== (principal.sub || principal.id)) throw new Error('Conversation or attachment not found, or you are no longer a member.');
     return result;
-  }});
-  // A Cloud-managed VM has a scope and control-plane URL injected by the
-  // deployment. Its local attachment store has no trusted shared-byte meter.
-  // Refuse downloads until the store is connected to the Cloud allowance
-  // protocol. Standalone local deployments retain their existing behavior.
-  if (connection.managed) {
-    store.download = async () => { throw new Error('Cloud-managed channel downloads require the metered Files service.'); };
-  }
+  }, admitDownload: connection.managed ? request => admitChannelDownload(connection, request) : undefined});
   return store;
 }
