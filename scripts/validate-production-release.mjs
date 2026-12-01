@@ -48,8 +48,8 @@ export function validateProductionDescriptor(metadata, plans) {
   return true;
 }
 
-// This hash changes whenever the customer-facing terms change.
-const approvedTermsSha256 = 'c465cdb12c8e54c1363d4a149e4af53812f125071a62c87612917097dd2d05e9';
+// Set only after the exact hard-allowance terms are reviewed for release.
+const approvedTermsSha256 = null;
 
 export function requireApprovedTerms(terms) {
   const hash = createHash('sha256').update(terms).digest('hex');

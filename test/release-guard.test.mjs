@@ -33,7 +33,7 @@ test('candidate price cannot change rate or allowance silently', () => {
   }
 });
 
-test('approved download policy permits production publication', () => {
+test('uncapped download terms cannot be published', () => {
   const terms = readFileSync(new URL('../package/terms.md', import.meta.url));
-  assert.doesNotThrow(() => requireApprovedTerms(terms));
+  assert.throws(() => requireApprovedTerms(terms), /reviewed download terms/);
 });
