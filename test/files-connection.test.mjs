@@ -18,32 +18,23 @@ test('connection selection is explicit and rejects unsafe or incomplete destinat
 test('managed channel admission uses only the trusted machine key and preserves allowance denial', async () => {
   const { admitChannelDownload } = await import('../package/lib/files-connection.mjs');
   const requests = [];
-  const server = createServer((req, res) => {
-    let body = ''; req.on('data', chunk => body += chunk); req.on('end', () => {
-      requests.push({authorization:req.headers.authorization, machineKey:req.headers['x-aux4-machine-key'], body:JSON.parse(body)});
-      res.writeHead(200, {'content-type':'application/json'}); res.end('{"admitted":true,"bytes":5,"period":"2026-12","resetsAt":"2027-01-01T00:00:00.000Z"}');
-    });
-  });
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  const saved = Object.fromEntries(['AUX4_CLOUD_SCOPE','CLOUD_SYNC_TOKEN','AUX4_ACCESS_TOKEN','AUX4_CLOUD_CHANNEL_PROOF','AUX4_CLOUD_DEPLOY_ID','AUX4_CLOUD_TEST_MODE'].map(key => [key, process.env[key]]));
-  Object.assign(process.env, {AUX4_CLOUD_SCOPE:'scope-a', CLOUD_SYNC_TOKEN:'machine-key', AUX4_ACCESS_TOKEN:'human-must-not-forward', AUX4_CLOUD_CHANNEL_PROOF:'revision-proof', AUX4_CLOUD_DEPLOY_ID:'11111111-1111-4111-8111-111111111111', AUX4_CLOUD_TEST_MODE:'1'});
+  const saved = Object.fromEntries(['AUX4_CLOUD_SCOPE','CLOUD_SYNC_TOKEN','AUX4_ACCESS_TOKEN','AUX4_CLOUD_CHANNEL_PROOF','AUX4_CLOUD_DEPLOY_ID'].map(key => [key, process.env[key]]));
+  Object.assign(process.env, {AUX4_CLOUD_SCOPE:'scope-a', CLOUD_SYNC_TOKEN:'machine-key', AUX4_ACCESS_TOKEN:'human-must-not-forward', AUX4_CLOUD_CHANNEL_PROOF:'revision-proof', AUX4_CLOUD_DEPLOY_ID:'11111111-1111-4111-8111-111111111111'});
   try {
-    const base = `http://127.0.0.1:${server.address().port}`;
-    await admitChannelDownload({managed:true, apiUrl:base, channelAdmissionUrl:`${base}/v1/scope-a/files/channel-downloads`}, {channelId:'room', attachmentId:'attachment', bytes:5, sha256:'a'.repeat(64), userId:'alice'});
-    assert.deepEqual(requests[0], {authorization:'Bearer human-must-not-forward', machineKey:'machine-key', body:{bytes:5}});
-  } finally { for (const [key,value] of Object.entries(saved)) if (value === undefined) delete process.env[key]; else process.env[key] = value; await new Promise(resolve => server.close(resolve)); }
+    const base = 'https://api.aux4.cloud';
+    await admitChannelDownload({managed:true, apiUrl:base, channelAdmissionUrl:`${base}/v1/scope-a/files/channel-downloads`}, {channelId:'room', attachmentId:'attachment', bytes:5, sha256:'a'.repeat(64), userId:'alice'}, {fetchImpl: async (url, options) => { requests.push({url,authorization:options.headers.Authorization,machineKey:options.headers['X-Aux4-Machine-Key'],proof:options.headers['X-Aux4-Channel-Proof'],deployId:options.headers['X-Aux4-Deploy-Id'],body:JSON.parse(options.body)}); return new Response('{"admitted":true,"bytes":5,"period":"2026-12","resetsAt":"2027-01-01T00:00:00.000Z"}', {status:200,headers:{'content-type':'application/json'}}); }});
+    assert.deepEqual(requests[0], {url:'https://api.aux4.cloud/v1/scope-a/files/channel-downloads', authorization:'Bearer human-must-not-forward', machineKey:'machine-key', proof:'revision-proof', deployId:'11111111-1111-4111-8111-111111111111', body:{bytes:5}});
+  } finally { for (const [key,value] of Object.entries(saved)) if (value === undefined) delete process.env[key]; else process.env[key] = value; }
 });
 
 test('managed channel admission preserves HTTP 429 without releasing content', async () => {
   const { admitChannelDownload } = await import('../package/lib/files-connection.mjs');
-  const server = createServer((_req, res) => { res.writeHead(429, {'content-type':'application/json'}); res.end('{"error":"allowance exhausted"}'); });
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  const saved = Object.fromEntries(['AUX4_CLOUD_SCOPE','CLOUD_SYNC_TOKEN','AUX4_ACCESS_TOKEN','AUX4_CLOUD_CHANNEL_PROOF','AUX4_CLOUD_DEPLOY_ID','AUX4_CLOUD_TEST_MODE'].map(key => [key, process.env[key]]));
-  Object.assign(process.env, {AUX4_CLOUD_SCOPE:'scope-a', CLOUD_SYNC_TOKEN:'machine-key', AUX4_ACCESS_TOKEN:'human-key', AUX4_CLOUD_CHANNEL_PROOF:'revision-proof', AUX4_CLOUD_DEPLOY_ID:'11111111-1111-4111-8111-111111111111', AUX4_CLOUD_TEST_MODE:'1'});
+  const saved = Object.fromEntries(['AUX4_CLOUD_SCOPE','CLOUD_SYNC_TOKEN','AUX4_ACCESS_TOKEN','AUX4_CLOUD_CHANNEL_PROOF','AUX4_CLOUD_DEPLOY_ID'].map(key => [key, process.env[key]]));
+  Object.assign(process.env, {AUX4_CLOUD_SCOPE:'scope-a', CLOUD_SYNC_TOKEN:'machine-key', AUX4_ACCESS_TOKEN:'human-key', AUX4_CLOUD_CHANNEL_PROOF:'revision-proof', AUX4_CLOUD_DEPLOY_ID:'11111111-1111-4111-8111-111111111111'});
   try {
-    const base = `http://127.0.0.1:${server.address().port}`;
-    await assert.rejects(admitChannelDownload({managed:true,apiUrl:base,channelAdmissionUrl:`${base}/v1/scope-a/files/channel-downloads`}, {channelId:'room',attachmentId:'id',bytes:1,sha256:'a'.repeat(64),userId:'alice'}), error => error.statusCode === 429 && error.publicMessage === 'allowance exhausted');
-  } finally { for (const [key,value] of Object.entries(saved)) if (value === undefined) delete process.env[key]; else process.env[key] = value; await new Promise(resolve => server.close(resolve)); }
+    const base = 'https://api.aux4.cloud';
+    await assert.rejects(admitChannelDownload({managed:true,apiUrl:base,channelAdmissionUrl:`${base}/v1/scope-a/files/channel-downloads`}, {channelId:'room',attachmentId:'id',bytes:1,sha256:'a'.repeat(64),userId:'alice'}, {fetchImpl: async () => new Response('{"error":"allowance exhausted"}', {status:429,headers:{'content-type':'application/json'}})}), error => error.statusCode === 429 && error.publicMessage === 'allowance exhausted');
+  } finally { for (const [key,value] of Object.entries(saved)) if (value === undefined) delete process.env[key]; else process.env[key] = value; }
 });
 
 test('actual channel route admits after Chat authorization and preserves 429 for browser/preview callers', async () => {
@@ -51,12 +42,13 @@ test('actual channel route admits after Chat authorization and preserves 429 for
   const {channelFilesAction} = await import('../package/lib/channel-files-cli.mjs');
   const root = await mkdtemp(join(tmpdir(), 'files-route-'));
   const chat = createServer((req, res) => { let body=''; req.on('data', c => body += c); req.on('end', () => { res.setHeader('content-type','application/json'); res.end(JSON.stringify({authorized:true,channelId:'room',userId:'alice'})); }); });
-  const admission = createServer((_req, res) => { res.writeHead(429, {'content-type':'application/json'}); res.end('{"error":"allowance exhausted"}'); });
-  await Promise.all([new Promise(resolve => chat.listen(0,'127.0.0.1',resolve)), new Promise(resolve => admission.listen(0,'127.0.0.1',resolve))]);
-  const saved = Object.fromEntries(['FILES_BACKEND','FILES_CHAT_SERVICE_URL','FILES_ATTACHMENTS_ROOT','AUX4_ACCESS_TOKEN','AUX4_CLOUD_SCOPE','AUX4_CLOUD_API_URL','CLOUD_SYNC_TOKEN','AUX4_CLOUD_CHANNEL_PROOF','AUX4_CLOUD_DEPLOY_ID','AUX4_CLOUD_TEST_MODE'].map(key => [key, process.env[key]]));
+  await new Promise(resolve => chat.listen(0,'127.0.0.1',resolve));
+  const saved = Object.fromEntries(['FILES_BACKEND','FILES_CHAT_SERVICE_URL','FILES_ATTACHMENTS_ROOT','AUX4_ACCESS_TOKEN','AUX4_CLOUD_SCOPE','AUX4_CLOUD_API_URL','CLOUD_SYNC_TOKEN','AUX4_CLOUD_CHANNEL_PROOF','AUX4_CLOUD_DEPLOY_ID'].map(key => [key, process.env[key]]));
+  const savedFetch = globalThis.fetch;
   try {
-    const chatUrl=`http://127.0.0.1:${chat.address().port}`, admissionUrl=`http://127.0.0.1:${admission.address().port}`;
-    Object.assign(process.env,{FILES_BACKEND:'local',FILES_CHAT_SERVICE_URL:chatUrl,FILES_ATTACHMENTS_ROOT:root,AUX4_ACCESS_TOKEN:'human',AUX4_CLOUD_SCOPE:'scope-a',AUX4_CLOUD_API_URL:admissionUrl,CLOUD_SYNC_TOKEN:'machine',AUX4_CLOUD_CHANNEL_PROOF:'revision-proof',AUX4_CLOUD_DEPLOY_ID:'11111111-1111-4111-8111-111111111111',AUX4_CLOUD_TEST_MODE:'1'});
+    const chatUrl=`http://127.0.0.1:${chat.address().port}`;
+    Object.assign(process.env,{FILES_BACKEND:'local',FILES_CHAT_SERVICE_URL:chatUrl,FILES_ATTACHMENTS_ROOT:root,AUX4_ACCESS_TOKEN:'human',AUX4_CLOUD_SCOPE:'scope-a',AUX4_CLOUD_API_URL:'https://api.aux4.cloud',CLOUD_SYNC_TOKEN:'machine',AUX4_CLOUD_CHANNEL_PROOF:'revision-proof',AUX4_CLOUD_DEPLOY_ID:'11111111-1111-4111-8111-111111111111'});
+    globalThis.fetch = (url, options) => String(url).startsWith('https://api.aux4.cloud/v1/scope-a/files/channel-downloads') ? Promise.resolve(new Response('{"error":"allowance exhausted"}', {status:429,headers:{'content-type':'application/json'}})) : savedFetch(url, options);
     const fixture = createAttachmentStore({root, authorize: async ({channelId}) => ({authorized:true,channelId})});
     const uploaded = await fixture.upload({principal:{sub:'alice'},channelId:'room',name:'note.txt',data:Buffer.from('hello').toString('base64')});
     const result = await channelFilesAction('download', JSON.stringify({sub:'alice'}), '{}', JSON.stringify({channelId:'room',id:uploaded.id}), root, '{}');
@@ -65,7 +57,8 @@ test('actual channel route admits after Chat authorization and preserves 429 for
     assert.equal(result.isBase64Encoded,undefined);
   } finally {
     for (const [key,value] of Object.entries(saved)) if (value === undefined) delete process.env[key]; else process.env[key]=value;
-    await Promise.all([new Promise(resolve => chat.close(resolve)),new Promise(resolve => admission.close(resolve))]);
+    globalThis.fetch = savedFetch;
+    await new Promise(resolve => chat.close(resolve));
   }
 });
 
