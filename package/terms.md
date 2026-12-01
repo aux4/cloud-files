@@ -12,7 +12,9 @@ Usage billing starts at the effective time shown to the scope owner, after accep
 
 ## Downloads
 
-Normal downloads are included in the storage price and have no separate per-download or bandwidth charge at launch. Downloads require the authenticated Files app or Cloud API and use a short-lived signed response. A separate transfer price would require a new plan and terms and new scope-owner acceptance.
+The scope shares one download allowance across its users and apps. The plan shows the number of included download bytes and when the allowance resets. Downloaded file content, including channel attachments and previews, uses this allowance. A retry that sends the same bytes again uses allowance again.
+
+When the remaining allowance cannot cover the requested bytes, Files stops the download. Downloads can resume after the allowance resets. Reaching the limit incurs no overage charge and does not change the storage rate or delete stored files.
 
 ## Changes to the plan
 
