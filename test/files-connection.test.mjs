@@ -4,8 +4,9 @@ import {createServer} from 'node:http';
 import {filesConnection,serviceUrl,serviceRequest,serviceJson} from '../package/lib/files-connection.mjs';
 
 test('connection selection is explicit and rejects unsafe or incomplete destinations', () => {
-  assert.deepEqual(filesConnection({}), {backend:'local'});
-  assert.deepEqual(filesConnection({FILES_BACKEND:'cloud',FILES_SERVICE_URL:'https://files.example.test/'}),{backend:'cloud',url:'https://files.example.test'});
+  assert.deepEqual(filesConnection({}), {backend:'local', managed:false});
+  assert.deepEqual(filesConnection({FILES_BACKEND:'cloud',FILES_SERVICE_URL:'https://files.example.test/'}),{backend:'cloud',managed:false,url:'https://files.example.test'});
+  assert.equal(filesConnection({AUX4_CLOUD_SCOPE:'scope-a',AUX4_CLOUD_API_URL:'https://api.example.test'}).managed, true);
   for(const config of [{FILES_BACKEND:'wrong'},{FILES_BACKEND:'cloud'},{FILES_BACKEND:'cloud',FILES_SERVICE_URL:'http://files.example.test'}]) assert.throws(()=>filesConnection(config));
   for(const url of ['https://user:password@example.test','https://files.example.test/?token=x','https://files.example.test/#x','file:///tmp/files']) assert.throws(()=>serviceUrl(url));
   assert.equal(serviceUrl('http://127.0.0.1:9999'),'http://127.0.0.1:9999');
@@ -43,6 +44,23 @@ test('Files rejects a Chat authorization response for a different user', async (
     const store=await channelFilesService('/tmp/security-test-unused');
     await assert.rejects(store.upload({principal:{sub:'alice'},channelId:'room',name:'test.txt',data:Buffer.from('private').toString('base64')}),/not found|no longer/);
   } finally {for(const [key,value] of Object.entries(saved))if(value===undefined)delete process.env[key];else process.env[key]=value;await new Promise(resolve=>server.close(resolve));}
+});
+
+test('managed Cloud local attachment stores fail closed for unmetered downloads', async () => {
+  const { channelFilesService } = await import('../package/lib/channel-files-service.mjs');
+  const saved = Object.fromEntries(['FILES_BACKEND', 'FILES_CHAT_SERVICE_URL', 'AUX4_CLOUD_SCOPE', 'AUX4_CLOUD_API_URL'].map(key => [key, process.env[key]]));
+  Object.assign(process.env, {
+    FILES_BACKEND: 'local',
+    FILES_CHAT_SERVICE_URL: 'http://127.0.0.1:9',
+    AUX4_CLOUD_SCOPE: 'scope-a',
+    AUX4_CLOUD_API_URL: 'https://api.example.test'
+  });
+  try {
+    const store = await channelFilesService('/tmp/security-test-unused');
+    await assert.rejects(store.download({ principal: { sub: 'alice' }, channelId: 'room', id: '00000000-0000-4000-8000-000000000000' }), /metered Files service/);
+  } finally {
+    for (const [key, value] of Object.entries(saved)) if (value === undefined) delete process.env[key]; else process.env[key] = value;
+  }
 });
 
 test('personal download surfaces the server-owned allowance decision', async () => {

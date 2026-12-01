@@ -8,7 +8,9 @@ export function serviceUrl(value) {
 export function filesConnection(env = process.env) {
   const backend = env.FILES_BACKEND || 'local';
   if (!['local','cloud'].includes(backend)) throw new Error('FILES_BACKEND must be local or cloud.');
-  return { backend, ...(backend === 'cloud' ? {url:serviceUrl(env.FILES_SERVICE_URL)} : {}), ...(env.FILES_CHAT_SERVICE_URL ? {chatUrl:serviceUrl(env.FILES_CHAT_SERVICE_URL)} : {}) };
+  const managed = typeof env.AUX4_CLOUD_SCOPE === 'string' && env.AUX4_CLOUD_SCOPE.trim() !== '' &&
+    typeof env.AUX4_CLOUD_API_URL === 'string' && env.AUX4_CLOUD_API_URL.trim() !== '';
+  return { backend, managed, ...(backend === 'cloud' ? {url:serviceUrl(env.FILES_SERVICE_URL)} : {}), ...(env.FILES_CHAT_SERVICE_URL ? {chatUrl:serviceUrl(env.FILES_CHAT_SERVICE_URL)} : {}) };
 }
 export async function serviceRequest(base, path, {body, method = 'POST', maxBytes = 1048576, token = process.env.AUX4_ACCESS_TOKEN, timeout = 12000} = {}) {
   if (!token || typeof token !== 'string') throw new Error('The signed-in user token is required for remote Files.');
