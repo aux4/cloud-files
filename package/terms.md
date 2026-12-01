@@ -12,7 +12,7 @@ Usage billing starts at the effective time shown to the scope owner, after accep
 
 ## Downloads
 
-The scope shares one download allowance across its users and apps. The plan shows the number of included download bytes and when the allowance resets. Downloaded file content, including channel attachments and previews, uses this allowance. A retry that sends the same bytes again uses allowance again.
+The scope shares 1 GB (1,000,000,000 bytes) of included downloads across its users and apps each UTC calendar month. The allowance resets at 00:00 UTC on the first day of the next month. Downloaded file content, including channel attachments and previews, uses this allowance. A retry that sends the same bytes again uses allowance again.
 
 When the remaining allowance cannot cover the requested bytes, Files stops the download. Downloads can resume after the allowance resets. Reaching the limit incurs no overage charge and does not change the storage rate or delete stored files.
 

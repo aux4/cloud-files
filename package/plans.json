@@ -10,6 +10,16 @@
         "baseUnitsPerDisplayUnit": 1000000000,
         "decimals": 2
       }
+    },
+    "download-bytes": {
+      "label": "Scope downloads per UTC calendar month",
+      "type": "counter",
+      "unit": {
+        "base": "byte",
+        "display": "GB",
+        "baseUnitsPerDisplayUnit": 1000000000,
+        "decimals": 2
+      }
     }
   },
   "plans": {
@@ -22,7 +32,8 @@
         }
       },
       "limits": {
-        "storage-bytes": -1
+        "storage-bytes": -1,
+        "download-bytes": 1000000000
       }
     }
   }

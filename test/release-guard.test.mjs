@@ -4,11 +4,7 @@ import { readFileSync } from 'node:fs';
 import { requireApprovedTerms, validateProductionDescriptor } from '../scripts/validate-production-release.mjs';
 
 const identity = { scope: 'aux4', name: 'cloud-files', type: 'cloud', repository: 'public', private: false, dependencies: ['system:aux4/platform@1.3.153'] };
-const published = JSON.parse(readFileSync(new URL('../package/plans.json', import.meta.url), 'utf8'));
-
-const metered = structuredClone(published);
-metered.metrics['download-bytes'] = { ...metered.metrics['storage-bytes'], type: 'counter' };
-metered.plans.usage.limits['download-bytes'] = 12345; // fixture only
+const metered = JSON.parse(readFileSync(new URL('../package/plans.json', import.meta.url), 'utf8'));
 
 test('rejects a missing, unlimited or invalid scope allowance', () => {
   for (const cap of [undefined, -1, 0, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
@@ -51,7 +47,7 @@ test('candidate price cannot change rate or allowance silently', () => {
   }
 });
 
-test('uncapped download terms cannot be published', () => {
+test('candidate download terms still require release approval', () => {
   const terms = readFileSync(new URL('../package/terms.md', import.meta.url));
   assert.throws(() => requireApprovedTerms(terms), /reviewed download terms/);
 });
