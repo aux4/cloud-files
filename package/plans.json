@@ -33,7 +33,7 @@
       },
       "limits": {
         "storage-bytes": -1,
-        "download-bytes": 1000000000
+        "download-bytes": 1
       }
     }
   }

@@ -47,10 +47,10 @@ export function validateProductionDescriptor(metadata, plans) {
     throw new Error('expected one scope usage plan at $0.10 per decimal GB-month above the included 1 GB');
   }
   const metrics = plans.metrics || {};
-  const downloadBytes = usage.limits['download-bytes'];
+  const downloadGB = usage.limits['download-bytes'];
   if (Object.keys(metrics).sort().join(',') !== 'download-bytes,storage-bytes' ||
       Object.keys(usage.limits).sort().join(',') !== 'download-bytes,storage-bytes' ||
-      !Number.isSafeInteger(downloadBytes) || downloadBytes <= 0) {
+      !Number.isSafeInteger(downloadGB) || downloadGB <= 0 || !Number.isSafeInteger(downloadGB * 1_000_000_000)) {
     throw new Error('Files requires a finite positive scope download allowance in bytes');
   }
   for (const [key, expectedType] of [['storage-bytes', 'gauge'], ['download-bytes', 'counter']]) {
