@@ -186,6 +186,9 @@ async function downloadFile(pathValue) {
       const body = text ? JSON.parse(text) : {};
       message = body.error || body.message || text;
     } catch {}
+    if (response.status === 429) {
+      throw new Error(message || "This scope has reached its shared download allowance. Downloads resume when the allowance resets.");
+    }
     throw new Error(message || `Cloud Files returned ${response.status}`);
   }
   return downloadEnvelope(path, Buffer.from(await response.arrayBuffer()), response.headers.get("content-type") || "application/octet-stream");

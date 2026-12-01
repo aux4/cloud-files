@@ -18,6 +18,7 @@ test('remote transport requires delegated identity, bounds responses and refuses
     if(req.url==='/redirect'){res.writeHead(302,{Location:'/unexpected'});return res.end();}
     if(req.url==='/large')return res.end('x'.repeat(2000));
     if(req.url==='/denied'){res.writeHead(403);return res.end('{"secret":"internal"}');}
+    if(req.url==='/allowance'){res.writeHead(429, {'content-type':'application/json'});return res.end('{"error":"This scope has reached its shared download allowance."}');}
     res.setHeader('content-type','application/json');res.end('{"ok":true}');
   });
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const base=`http://127.0.0.1:${server.address().port}`;
@@ -28,6 +29,7 @@ test('remote transport requires delegated identity, bounds responses and refuses
     await assert.rejects(serviceRequest(base,'/redirect',{token:'delegated-test'}));assert.ok(!requests.some(r=>r.path==='/unexpected'));
     await assert.rejects(serviceRequest(base,'/large',{token:'delegated-test',maxBytes:100}),/size limit/);
     await assert.rejects(serviceRequest(base,'/denied',{token:'delegated-test'}),/access denied/);
+    await assert.rejects(serviceRequest(base,'/allowance',{token:'delegated-test'}),/shared download allowance/);
   }finally{await new Promise(resolve=>server.close(resolve));}
 });
 
@@ -41,4 +43,24 @@ test('Files rejects a Chat authorization response for a different user', async (
     const store=await channelFilesService('/tmp/security-test-unused');
     await assert.rejects(store.upload({principal:{sub:'alice'},channelId:'room',name:'test.txt',data:Buffer.from('private').toString('base64')}),/not found|no longer/);
   } finally {for(const [key,value] of Object.entries(saved))if(value===undefined)delete process.env[key];else process.env[key]=value;await new Promise(resolve=>server.close(resolve));}
+});
+
+test('personal download surfaces the server-owned allowance decision', async () => {
+  const { execFile } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  const run = promisify(execFile);
+  const server = createServer((_req, res) => {
+    res.writeHead(429, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ error: 'This scope has reached its shared download allowance.' }));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const script = new URL('../package/lib/cloud-files-app.mjs', import.meta.url).pathname;
+  try {
+    const result = JSON.parse((await run('node', [script, 'download', JSON.stringify({ sub: 'alice' }), 'docs/report.pdf'], {
+      env: { ...process.env, AUX4_CLOUD_API_URL: `http://127.0.0.1:${server.address().port}`, AUX4_CLOUD_SCOPE: 'scope-a', AUX4_ACCESS_TOKEN: 'delegated-test' }
+    })).stdout);
+    assert.equal(result.error, 'This scope has reached its shared download allowance.');
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
 });
