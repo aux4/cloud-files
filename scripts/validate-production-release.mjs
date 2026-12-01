@@ -29,6 +29,7 @@ export function validateProductionDescriptor(metadata, plans) {
     if (!meter || typeof meter !== 'object' || Array.isArray(meter)) {
       throw new Error(`plan ${name} must have an approved metered descriptor; production rate is not set`);
     }
+    if (Object.keys(price).length !== 1) throw new Error('Files downloads cannot have an overage price');
     if (Object.keys(meter).sort().join(',') !== 'includedBytes,microCentsPerUnit,unit') {
       throw new Error(`plan ${name} metered descriptor has unsupported fields`);
     }
@@ -44,6 +45,22 @@ export function validateProductionDescriptor(metadata, plans) {
   if (entries.length !== 1 || !usage || usage.price.metered.microCentsPerUnit !== 10_000_000 ||
       usage.price.metered.includedBytes !== 1_000_000_000 || usage.limits?.['storage-bytes'] !== -1) {
     throw new Error('expected one scope usage plan at $0.10 per decimal GB-month above the included 1 GB');
+  }
+  const metrics = plans.metrics || {};
+  const downloadBytes = usage.limits['download-bytes'];
+  if (Object.keys(metrics).sort().join(',') !== 'download-bytes,storage-bytes' ||
+      Object.keys(usage.limits).sort().join(',') !== 'download-bytes,storage-bytes' ||
+      !Number.isSafeInteger(downloadBytes) || downloadBytes <= 0) {
+    throw new Error('Files requires a finite positive scope download allowance in bytes');
+  }
+  for (const [key, expectedType] of [['storage-bytes', 'gauge'], ['download-bytes', 'counter']]) {
+    const metric = metrics[key];
+    const unit = metric?.unit;
+    if (metric?.type !== expectedType || unit?.base !== 'byte' || unit.display !== 'GB' ||
+        unit.baseUnitsPerDisplayUnit !== 1_000_000_000 || !Number.isInteger(unit.decimals) ||
+        unit.decimals < 0 || unit.decimals > 6) {
+      throw new Error(`Invalid decimal byte metric for ${key}`);
+    }
   }
   return true;
 }
