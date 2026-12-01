@@ -8,7 +8,9 @@ export function serviceUrl(value) {
 export function filesConnection(env = process.env) {
   const backend = env.FILES_BACKEND || 'local';
   if (!['local','cloud'].includes(backend)) throw new Error('FILES_BACKEND must be local or cloud.');
-  return { backend, ...(backend === 'cloud' ? {url:serviceUrl(env.FILES_SERVICE_URL)} : {}), ...(env.FILES_CHAT_SERVICE_URL ? {chatUrl:serviceUrl(env.FILES_CHAT_SERVICE_URL)} : {}) };
+  const managed = typeof env.AUX4_CLOUD_SCOPE === 'string' && env.AUX4_CLOUD_SCOPE.trim() !== '' &&
+    typeof env.AUX4_CLOUD_API_URL === 'string' && env.AUX4_CLOUD_API_URL.trim() !== '';
+  return { backend, managed, ...(backend === 'cloud' ? {url:serviceUrl(env.FILES_SERVICE_URL)} : {}), ...(env.FILES_CHAT_SERVICE_URL ? {chatUrl:serviceUrl(env.FILES_CHAT_SERVICE_URL)} : {}) };
 }
 export async function serviceRequest(base, path, {body, method = 'POST', maxBytes = 1048576, token = process.env.AUX4_ACCESS_TOKEN, timeout = 12000} = {}) {
   if (!token || typeof token !== 'string') throw new Error('The signed-in user token is required for remote Files.');
@@ -17,7 +19,19 @@ export async function serviceRequest(base, path, {body, method = 'POST', maxByte
     ...(body === undefined ? {} : {body:body instanceof FormData ? body : JSON.stringify(body)}),
     redirect:'error', signal:AbortSignal.timeout(timeout), cache:'no-store',
   });
-  if (!response.ok) { await response.body?.cancel(); throw new Error(response.status === 401 || response.status === 403 ? 'File unavailable or conversation access denied.' : 'Files service is unavailable.'); }
+  if (!response.ok) {
+    let detail = null;
+    try {
+      const text = await response.clone().text();
+      const parsed = text ? JSON.parse(text) : null;
+      detail = parsed && typeof parsed.error === 'string' ? parsed.error : null;
+    } catch {}
+    await response.body?.cancel();
+    if (response.status === 429) {
+      throw new Error(detail || 'This scope has reached its shared download allowance. Downloads resume when the allowance resets.');
+    }
+    throw new Error(response.status === 401 || response.status === 403 ? 'File unavailable or conversation access denied.' : 'Files service is unavailable.');
+  }
   const reader = response.body?.getReader(); const chunks = []; let size = 0;
   if (reader) while (true) {
     const {value,done} = await reader.read(); if (done) break;

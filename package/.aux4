@@ -278,7 +278,7 @@
         {
           "name": "download",
           "execute": [
-            "node ${packageDir}/lib/cloud-files-app.mjs download values(principal, path)"
+            "node ${packageDir}/lib/cloud-files-app.mjs download values(principal, path, headers)"
           ],
           "help": {
             "text": "Download a file owned by the signed-in user",
@@ -290,6 +290,12 @@
               {
                 "name": "principal",
                 "text": "Authenticated request principal",
+                "default": "{}",
+                "private": true
+              },
+              {
+                "name": "headers",
+                "text": "Trusted request headers",
                 "default": "{}",
                 "private": true
               }
