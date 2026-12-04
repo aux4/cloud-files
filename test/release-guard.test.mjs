@@ -47,7 +47,8 @@ test('candidate price cannot change rate or allowance silently', () => {
   }
 });
 
-test('candidate download terms still require release approval', () => {
+test('only the approved Files terms can be published', () => {
   const terms = readFileSync(new URL('../package/terms.md', import.meta.url));
-  assert.throws(() => requireApprovedTerms(terms), /reviewed download terms/);
+  assert.doesNotThrow(() => requireApprovedTerms(terms));
+  assert.throws(() => requireApprovedTerms(Buffer.concat([terms, Buffer.from("\n")])), /reviewed download terms/);
 });

@@ -1,21 +1,32 @@
 # Cloud Files usage terms
 
-These terms apply to the usage plan shown for this package version.
+These terms apply to the usage plan for this package version. The scope owner accepts the plan for the whole scope.
 
-## Billing and storage
+## Storage
 
-The scope owner accepts the plan for the scope. The scope shares one storage allowance across users, virtual machines and shared files. The usage view attributes stored bytes to each owner so the scope can investigate its total.
-
-The scope shares 1 GB of included storage across its users, virtual machines and shared files. Storage above this allowance costs USD $0.10 per decimal GB-month, prorated by time. One decimal GB is 1,000,000,000 bytes. The scope receives one storage charge. The usage view attributes current bytes to each user and workload for investigation, but those rows do not create separate user charges. An overwrite changes usage by the size difference. A deletion stops future storage accrual for the deleted bytes. The invoice rounds the scope's storage charge once per billing period.
-
-Usage billing starts at the effective time shown to the scope owner, after acceptance and verification of the scope's opening storage balance. Existing files count toward usage from that time. Earlier storage time is excluded.
+- **Included storage.** The scope shares 1 GB across users, virtual machines and shared files. One decimal GB is 1,000,000,000 bytes.
+- **Additional storage.** Storage above 1 GB costs **USD $0.10 per decimal GB-month**, prorated for the time the extra bytes are stored.
+- **File changes.** Overwriting a file changes usage by the difference in size. Deleting a file stops future storage charges for those bytes.
+- **One scope charge.** The invoice rounds the scope’s storage charge once per billing period. The usage view shows current bytes by user and workload so the owner can investigate the total.
 
 ## Downloads
 
-The scope shares 1 GB (1,000,000,000 bytes) of included downloads across its users and apps each UTC calendar month. The allowance resets at 00:00 UTC on the first day of the next month. Files counts the content bytes it releases for delivery, including channel attachments and previews. If a connection breaks, the last response released for delivery still counts. Retrying those bytes uses allowance again. A request refused because the allowance is exhausted consumes no download bytes.
+The scope shares **1 GB of included downloads per UTC calendar month** across its users and apps. The allowance resets at **00:00 UTC on the first day of the next month**.
 
-When the remaining allowance cannot cover the requested bytes, Files stops the download. Downloads can resume after the allowance resets. Reaching the limit incurs no overage charge and does not change the storage rate or delete stored files.
+- **What counts.** Files counts content bytes released for delivery, including channel attachments and previews.
+- **Interrupted downloads.** If the connection breaks, bytes already released in the last response still count. Retrying those bytes uses the allowance again.
+- **At the limit.** If the remaining allowance cannot cover a request, Files stops the download. A refused request uses zero bytes. Downloads can resume after the reset. There is no overage charge. Stored files and the storage rate are unaffected.
+
+## When billing starts
+
+The scope owner can review the package version, price, allowances and terms before accepting. Billing starts at the effective time shown to the owner, after all three steps are complete:
+
+1. The scope owner accepts the plan.
+2. The scope’s opening storage balance is verified.
+3. The switch to metered writes succeeds.
+
+Files already in storage count from that effective time. Earlier storage time is excluded.
 
 ## Changes to the plan
 
-The scope owner can review the package version, price, allowance and applicable terms before accepting. Changes to the price or these terms require new acceptance before they apply to the scope. Billing begins at the effective time recorded for the scope after acceptance, opening-balance verification and successful writer cutover.
+A change to the price or these terms requires the scope owner’s new acceptance before it applies to the scope.

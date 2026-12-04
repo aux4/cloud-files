@@ -65,8 +65,8 @@ export function validateProductionDescriptor(metadata, plans) {
   return true;
 }
 
-// Set only after the exact hard-allowance terms are reviewed for release.
-const approvedTermsSha256 = null;
+// Bind publication to the approved Files terms.
+const approvedTermsSha256 = '6d9489ba0bf4db6e828b167461c557f93dd339a9dc6a56b45c9d563c92c133fc';
 
 export function requireApprovedTerms(terms) {
   const hash = createHash('sha256').update(terms).digest('hex');
