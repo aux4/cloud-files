@@ -50,8 +50,8 @@ export function validateProductionDescriptor(metadata, plans) {
   const downloadGB = usage.limits['download-bytes'];
   if (Object.keys(metrics).sort().join(',') !== 'download-bytes,storage-bytes' ||
       Object.keys(usage.limits).sort().join(',') !== 'download-bytes,storage-bytes' ||
-      !Number.isSafeInteger(downloadGB) || downloadGB <= 0 || !Number.isSafeInteger(downloadGB * 1_000_000_000)) {
-    throw new Error('Files requires a finite positive scope download allowance in bytes');
+      downloadGB !== 1) {
+    throw new Error('Files requires a scope download allowance of exactly 1 decimal GB per UTC calendar month');
   }
   for (const [key, expectedType] of [['storage-bytes', 'gauge'], ['download-bytes', 'counter']]) {
     const metric = metrics[key];

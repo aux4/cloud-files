@@ -6,8 +6,8 @@ import { requireApprovedTerms, validateProductionDescriptor } from '../scripts/v
 const identity = { scope: 'aux4', name: 'cloud-files', type: 'cloud', repository: 'public', private: false, dependencies: ['system:aux4/platform@1.3.153'] };
 const metered = JSON.parse(readFileSync(new URL('../package/plans.json', import.meta.url), 'utf8'));
 
-test('rejects a missing, unlimited or invalid scope allowance', () => {
-  for (const cap of [undefined, -1, 0, 1.5, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER + 1]) {
+test('rejects any download allowance that differs from the 1 GB in the terms', () => {
+  for (const cap of [undefined, -1, 0, 1.5, 2, "1", Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER + 1]) {
     const plan = structuredClone(metered);
     plan.plans.usage.limits['download-bytes'] = cap;
     assert.throws(() => validateProductionDescriptor(identity, plan), /download allowance/);
