@@ -81,6 +81,7 @@ export function register(engine) {
     }
 
     disconnectedCallback() {
+      this._downloadController?.abort();
       clearTimeout(this._messageTimer);
       super.disconnectedCallback();
     }
@@ -359,6 +360,129 @@ export function register(engine) {
       return `${base}/api/apps/files/download?path=${encodeURIComponent(file.path)}`;
     }
 
+    async _download(file, event) {
+      if (!file || file._shared || this._busy) return;
+      event?.preventDefault();
+      const chunkSize = 1024 * 1024;
+      const fallbackLimit = 64 * 1024 * 1024;
+      const controller = this._downloadController = new AbortController();
+      const savePicker = globalThis.showSaveFilePicker;
+      let writable;
+      let picker;
+      const fallbackChunks = [];
+      let fallbackBytes = 0;
+      const write = async bytes => {
+        if (writable) return writable.write(bytes);
+        fallbackBytes += bytes.byteLength;
+        if (fallbackBytes > fallbackLimit) throw new Error("This browser cannot save files larger than 64 MB without a file save dialog.");
+        fallbackChunks.push(bytes);
+      };
+      const readBody = async response => {
+        const reader = response.body?.getReader();
+        if (!reader) return write(new Uint8Array(await response.arrayBuffer()));
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          await write(value);
+        }
+      };
+      const parseRange = value => {
+        const match = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(value || "");
+        if (!match) throw new Error("Cloud Files returned an invalid range response.");
+        return { start: Number(match[1]), end: Number(match[2]), total: Number(match[3]) };
+      };
+      this._busy = true;
+      this._notify(`Preparing ${file.name}…`);
+      try {
+        if (!writable && Number.isSafeInteger(file.size) && file.size > fallbackLimit) throw new Error("This browser cannot save files larger than 64 MB without a file save dialog.");
+        if (typeof savePicker === "function") {
+          picker = await savePicker({ suggestedName: file.name || "download" });
+          writable = await picker.createWritable();
+        }
+        const url = this._downloadUrl(file);
+        if (file.size === 0) {
+          const response = await fetch(url, { signal: controller.signal });
+          if (!response.ok) throw new Error(`Cloud Files returned unexpected status ${response.status}.`);
+          await readBody(response);
+          if (writable) await writable.close();
+          else {
+            const blob = new Blob(fallbackChunks, { type: "application/octet-stream" });
+            const objectUrl = URL.createObjectURL(blob);
+            const anchor = document.createElement("a");
+            anchor.href = objectUrl; anchor.download = file.name || "download"; anchor.click();
+            setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
+          }
+          this._notify(`${file.name} downloaded.`);
+          return;
+        }
+        let start = 0;
+        let total = null;
+        let version = null;
+        while (true) {
+          const requestHeaders = { Range: `bytes=${start}-${start + chunkSize - 1}` };
+          if (version) {
+            requestHeaders["If-Range"] = version;
+            requestHeaders["If-Match"] = version;
+          }
+          const response = await fetch(url, { headers: requestHeaders, signal: controller.signal });
+          if (!response.ok) {
+            let detail = "Download failed.";
+            try { const body = await response.json(); detail = body.error || body.message || detail; } catch {}
+            throw new Error(detail);
+          }
+          if (response.status === 200) {
+            if (start !== 0) throw new Error("Cloud Files ignored a range request while resuming.");
+            const length = Number(response.headers.get("content-length"));
+            if (!writable && Number.isSafeInteger(length) && length > fallbackLimit) throw new Error("This browser cannot save files larger than 64 MB without a file save dialog.");
+            await readBody(response);
+            total = fallbackBytes;
+            break;
+          }
+          if (response.status !== 206) throw new Error(`Cloud Files returned unexpected status ${response.status}.`);
+          const range = parseRange(response.headers.get("content-range"));
+          if (range.start !== start || range.end < range.start || (total !== null && range.total !== total)) throw new Error("Cloud Files returned a discontinuous file range.");
+          if (total === null) total = range.total;
+          const responseVersion = response.headers.get("etag");
+          if (!responseVersion) throw new Error("Cloud Files did not return a file version.");
+          if (version && responseVersion !== version) throw new Error("The file changed while it was downloading.");
+          version = responseVersion;
+          const expected = range.end - range.start + 1;
+          let received = 0;
+          const reader = response.body?.getReader();
+          if (!reader) throw new Error("Cloud Files returned no download body.");
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            received += value.byteLength;
+            if (received > expected) throw new Error("Cloud Files returned too many bytes for the requested range.");
+            await write(value);
+          }
+          if (received !== expected) throw new Error("Cloud Files returned an incomplete file range.");
+          start = range.end + 1;
+          this._notify(`Downloading ${file.name} · ${Math.min(start, total)} of ${total} bytes`);
+          if (start >= total) break;
+        }
+        if (writable) {
+          await writable.close();
+        } else {
+          const blob = new Blob(fallbackChunks, { type: "application/octet-stream" });
+          const objectUrl = URL.createObjectURL(blob);
+          const anchor = document.createElement("a");
+          anchor.href = objectUrl;
+          anchor.download = file.name || "download";
+          anchor.click();
+          setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
+        }
+        this._notify(`${file.name} downloaded.`);
+      } catch (error) {
+        try { await writable?.abort(); } catch {}
+        if (error?.name !== "AbortError") this._notify(error.message || "Download failed.", "error");
+      } finally {
+        this._downloadController = null;
+        this._busy = false;
+      }
+    }
+
     _renderBreadcrumbs() {
       if (this._mode !== "personal") return html`
         <nav class="cf-breadcrumbs" aria-label="Folder path">
@@ -399,7 +523,7 @@ export function register(engine) {
             <span class="cf-name"><strong title=${item.name}>${item.name}</strong><span class="cf-mobile-meta">${this._formatBytes(item.size)} · ${this._formatDate(item.lastModified)}</span></span>
             <span class="cf-size">${this._formatBytes(item.size)}</span><span class="cf-modified">${this._formatDate(item.lastModified)}</span>
             <span class="cf-file-actions">
-              <a class="cf-icon-button cf-download" href=${this._downloadUrl(item)} download=${item.name} title=${`Download ${item.name}`} aria-label=${`Download ${item.name}`}>${icon("download")}</a>
+              <a class="cf-icon-button cf-download" href=${this._downloadUrl(item)} download=${item.name} @click=${event => this._download(item, event)} title=${`Download ${item.name}`} aria-label=${`Download ${item.name}`}>${icon("download")}</a>
               ${this._mode !== "shared" && !item._shared ? html`<button class="cf-icon-button cf-delete" type="button" title=${`Delete ${item.name}`} aria-label=${`Delete ${item.name}`} @click=${() => this._openDialog({ type: "delete", file: item })} ?disabled=${this._busy}>${icon("trash")}</button>` : ""}
             </span>
           </div>`;

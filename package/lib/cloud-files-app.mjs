@@ -49,6 +49,12 @@ function cloudConfig() {
   return { base, scope, token };
 }
 
+function httpError(message, statusCode) {
+  const error = new Error(message);
+  error.statusCode = statusCode;
+  return error;
+}
+
 function encodePath(path) {
   return cleanPath(path).split("/").filter(Boolean).map(encodeURIComponent).join("/");
 }
@@ -143,23 +149,47 @@ async function upload(pathValue, filesValue, headersValue) {
   return { message: `Uploaded ${uploaded.length} file${uploaded.length === 1 ? "" : "s"}`, path, uploaded };
 }
 
-function downloadEnvelope(path, bytes, contentType = "application/octet-stream") {
+function downloadEnvelope(path, bytes, contentType = "application/octet-stream", statusCode = 200, extraHeaders = {}) {
   const name = path.split("/").pop() || "download";
   const fallback = name.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_") || "download";
   const encoded = encodeURIComponent(name).replace(/[!'()*]/g, char => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
   return {
-    statusCode: 200,
+    statusCode,
     headers: {
       "Content-Type": contentType,
       "Content-Disposition": `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`,
-      "Cache-Control": "private, no-store"
+      "Cache-Control": "private, no-store",
+      ...extraHeaders
     },
     isBase64Encoded: true,
     body: Buffer.from(bytes).toString("base64")
   };
 }
 
-async function downloadFile(pathValue) {
+function forwardedDownloadHeaders(value) {
+  const input = parseJson(value, {});
+  if (!input || typeof input !== "object" || Array.isArray(input)) return {};
+  const output = {};
+  for (const name of ["range", "if-range", "if-match"]) {
+    const value = input[name] ?? input[name[0].toUpperCase() + name.slice(1)];
+    if (value === undefined) continue;
+    if (typeof value !== "string" || value.length > 256) throw httpError(`Invalid ${name} header`, 400);
+    if (name === "range" && !/^bytes=(?:\d+-\d+|\d+-|-\d+)$/.test(value)) throw httpError("Invalid range header", 400);
+    output[name] = value;
+  }
+  return output;
+}
+
+function responseDownloadHeaders(response) {
+  const output = {};
+  for (const name of ["accept-ranges", "content-range", "content-length", "etag", "last-modified"]) {
+    const value = response.headers.get(name);
+    if (value) output[name] = value;
+  }
+  return output;
+}
+
+async function downloadFile(pathValue, headersValue) {
   const path = cleanPath(pathValue);
   if (!path) throw new Error("File path is required");
   if (process.env.CLOUD_FILES_DOWNLOAD_FIXTURE !== undefined) {
@@ -167,15 +197,16 @@ async function downloadFile(pathValue) {
   }
 
   const { token } = cloudConfig();
+  const forwarded = forwardedDownloadHeaders(headersValue);
   const response = await fetch(filesUrl(path), {
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: `Bearer ${token}`, Accept: "application/octet-stream", ...forwarded },
     redirect: "manual"
   });
   const location = response.headers.get("location");
   if (response.status >= 300 && response.status < 400 && location) {
     return {
       statusCode: 302,
-      headers: { Location: location, "Cache-Control": "private, no-store" },
+      headers: { Location: location, "Cache-Control": "private, no-store", ...responseDownloadHeaders(response) },
       body: ""
     };
   }
@@ -186,9 +217,12 @@ async function downloadFile(pathValue) {
       const body = text ? JSON.parse(text) : {};
       message = body.error || body.message || text;
     } catch {}
-    throw new Error(message || `Cloud Files returned ${response.status}`);
+    if (response.status === 429) {
+      throw httpError(message || "This scope has reached its shared download allowance. Downloads resume when the allowance resets.", response.status);
+    }
+    throw httpError(message || `Cloud Files returned ${response.status}`, response.status);
   }
-  return downloadEnvelope(path, Buffer.from(await response.arrayBuffer()), response.headers.get("content-type") || "application/octet-stream");
+  return downloadEnvelope(path, Buffer.from(await response.arrayBuffer()), response.headers.get("content-type") || "application/octet-stream", response.status, responseDownloadHeaders(response));
 }
 
 async function deleteFile(pathValue) {
@@ -217,12 +251,21 @@ try {
   if (action === "meta") result = await appDescriptor(args[0], ({ name, icon, title, logo, logoAlt }) => ({ name, icon, title, logo, logoAlt }));
   else if (action === "ui") result = await appDescriptor(args[0], ({ api, routes, components }) => ({ api, routes, components }));
   else if (action === "browse") result = await browse(args[0]);
-  else if (action === "download") result = await downloadFile(args[0]);
+  else if (action === "download") result = await downloadFile(args[0], args[1]);
   else if (action === "create-folder") result = await createFolder(args[0], args[1]);
   else if (action === "upload") result = await upload(args[0], args[1], args[2]);
   else if (action === "delete") result = await deleteFile(args[0]);
   else throw new Error(`Unknown action: ${action || "(empty)"}`);
   output(result);
 } catch (error) {
-  output({ error: error.message || String(error) });
+  if (action === "download" && Number.isInteger(error?.statusCode)) {
+    output({
+      statusCode: error.statusCode,
+      headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store" },
+      isBase64Encoded: false,
+      body: JSON.stringify({ error: error.message || String(error) })
+    });
+  } else {
+    output({ error: error.message || String(error) });
+  }
 }

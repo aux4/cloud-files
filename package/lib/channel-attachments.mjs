@@ -67,7 +67,7 @@ async function atomicCreate(path, bytes) {
   } catch (e) { try { await unlink(temp); } catch {} throw e; }
 }
 
-export function createAttachmentStore({ root, authorize } = {}) {
+export function createAttachmentStore({ root, authorize, admitDownload } = {}) {
   if (typeof root !== "string" || !isAbsolute(root) || root.length < 2) throw error("Attachment storage root must be an explicit absolute path");
   if (typeof authorize !== "function") throw error("Attachment authorization callback is required");
   async function authorizeOp(principal, channel, attachmentId) {
@@ -145,6 +145,7 @@ export function createAttachmentStore({ root, authorize } = {}) {
       let bytes; try { const handle = await open(target.bytes, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW); try { bytes = await handle.readFile(); } finally { await handle.close(); } } catch { throw error("Attachment not found", "NOT_FOUND"); }
       if (bytes.length !== metadata.size || createHash("sha256").update(bytes).digest("hex") !== metadata.sha256) throw error("Attachment integrity check failed", "NOT_FOUND");
       await authorizeOp(principal, channel, id);
+      if (admitDownload) await admitDownload({principal, channelId: channel, attachmentId: id, bytes: bytes.length, sha256: metadata.sha256, userId: principalId(principal)});
       const fallback = metadata.name.replace(/[^\x20-\x7e]/gu, "_").replace(/["\\]/g, "_") || "download"; const encoded = encodeURIComponent(metadata.name).replace(/[!'()*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
       return { statusCode: 200, headers: { "Content-Type": "application/octet-stream", "Content-Disposition": `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`, "X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store" }, isBase64Encoded: true, body: bytes.toString("base64") };
     }

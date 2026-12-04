@@ -8,7 +8,40 @@ export function serviceUrl(value) {
 export function filesConnection(env = process.env) {
   const backend = env.FILES_BACKEND || 'local';
   if (!['local','cloud'].includes(backend)) throw new Error('FILES_BACKEND must be local or cloud.');
-  return { backend, ...(backend === 'cloud' ? {url:serviceUrl(env.FILES_SERVICE_URL)} : {}), ...(env.FILES_CHAT_SERVICE_URL ? {chatUrl:serviceUrl(env.FILES_CHAT_SERVICE_URL)} : {}) };
+  const managed = typeof env.AUX4_CLOUD_SCOPE === 'string' && env.AUX4_CLOUD_SCOPE.trim() !== '' &&
+    typeof env.AUX4_CLOUD_API_URL === 'string' && env.AUX4_CLOUD_API_URL.trim() !== '';
+  const rawApiUrl = managed ? env.AUX4_CLOUD_API_URL.trim() : '';
+  if (managed && !['https://api.aux4.cloud', 'https://dev.api.aux4.cloud'].includes(rawApiUrl)) throw new Error('Cloud API destination must be the exact approved aux4 Cloud origin.');
+  const apiUrl = managed ? serviceUrl(rawApiUrl) : null;
+  return { backend, managed, ...(apiUrl ? {apiUrl} : {}), ...(backend === 'cloud' ? {url:serviceUrl(env.FILES_SERVICE_URL)} : {}), ...(env.FILES_CHAT_SERVICE_URL ? {chatUrl:serviceUrl(env.FILES_CHAT_SERVICE_URL)} : {}) };
+}
+export async function admitChannelDownload(connection, {channelId, attachmentId, bytes, sha256, userId} = {}, {fetchImpl = globalThis.fetch} = {}) {
+  const scope = String(process.env.AUX4_CLOUD_SCOPE || '').trim();
+  if (!connection?.managed || !scope || !connection.apiUrl || !['https://api.aux4.cloud', 'https://dev.api.aux4.cloud'].includes(connection.apiUrl) || !process.env.CLOUD_SYNC_TOKEN || !process.env.AUX4_ACCESS_TOKEN || !process.env.AUX4_CLOUD_CHANNEL_PROOF || !process.env.AUX4_CLOUD_DEPLOY_ID || typeof fetchImpl !== 'function') {
+    const e = new Error('Cloud-managed channel downloads require a trusted metered Files binding.'); e.statusCode = 503; e.publicMessage = 'Channel attachment downloads are temporarily unavailable.'; throw e;
+  }
+  if (!Number.isSafeInteger(bytes) || bytes <= 0 || typeof sha256 !== 'string' || !/^[0-9a-f]{64}$/u.test(sha256)) {
+    const e = new Error('Invalid channel admission payload.'); e.statusCode = 500; e.publicMessage = 'Channel attachment downloads are temporarily unavailable.'; throw e;
+  }
+  let response;
+  try {
+    const target = `${connection.apiUrl}/v1/${encodeURIComponent(scope)}/files/channel-downloads`;
+    response = await fetchImpl(target, {method:'POST', headers:{'Content-Type':'application/json','Accept':'application/json','Authorization':`Bearer ${process.env.AUX4_ACCESS_TOKEN}`,'X-Aux4-Machine-Key':process.env.CLOUD_SYNC_TOKEN,'X-Aux4-Channel-Proof':process.env.AUX4_CLOUD_CHANNEL_PROOF,'X-Aux4-Deploy-Id':process.env.AUX4_CLOUD_DEPLOY_ID}, body:JSON.stringify({bytes}), redirect:'error', cache:'no-store', signal:AbortSignal.timeout(12000)});
+  } catch { const e = new Error('Cloud channel admission is unavailable.'); e.statusCode = 503; e.publicMessage = 'Channel attachment downloads are temporarily unavailable.'; throw e; }
+  let detail = null; try { const parsed = await response.clone().json(); detail = typeof parsed?.error === 'string' ? parsed.error : null; } catch {}
+  if (!response.ok) {
+    const e = new Error(detail || 'Cloud channel admission denied.'); e.statusCode = [400,401,403,404,409,412,429].includes(response.status) ? response.status : 503;
+    e.publicMessage = e.statusCode === 429 ? (detail || 'This scope has reached its shared download allowance.') : e.statusCode === 412 ? (detail || 'The file changed while downloading.') : 'Channel attachment downloads are temporarily unavailable.'; throw e;
+  }
+  try {
+    const result = await response.json();
+    const reset = typeof result?.resetsAt === 'string' ? new Date(result.resetsAt) : null;
+    const expectedPeriod = reset && !Number.isNaN(reset.valueOf()) && reset.getUTCDate() === 1 && reset.getUTCHours() === 0 && reset.getUTCMinutes() === 0 && reset.getUTCSeconds() === 0 && reset.getUTCMilliseconds() === 0
+      ? `${reset.getUTCFullYear() - (reset.getUTCMonth() === 0 ? 1 : 0)}-${String(reset.getUTCMonth() === 0 ? 12 : reset.getUTCMonth()).padStart(2, '0')}` : null;
+    if (!result || result.admitted !== true || result.bytes !== bytes || typeof result.period !== 'string' || !/^\d{4}-\d{2}$/u.test(result.period) || result.period !== expectedPeriod || !reset || Number.isNaN(reset.valueOf()) || reset <= new Date()) throw new Error('Invalid admission response');
+    return result;
+  }
+  catch { const e = new Error('Invalid Cloud channel admission response.'); e.statusCode = 503; e.publicMessage = 'Channel attachment downloads are temporarily unavailable.'; throw e; }
 }
 export async function serviceRequest(base, path, {body, method = 'POST', maxBytes = 1048576, token = process.env.AUX4_ACCESS_TOKEN, timeout = 12000} = {}) {
   if (!token || typeof token !== 'string') throw new Error('The signed-in user token is required for remote Files.');
@@ -17,7 +50,19 @@ export async function serviceRequest(base, path, {body, method = 'POST', maxByte
     ...(body === undefined ? {} : {body:body instanceof FormData ? body : JSON.stringify(body)}),
     redirect:'error', signal:AbortSignal.timeout(timeout), cache:'no-store',
   });
-  if (!response.ok) { await response.body?.cancel(); throw new Error(response.status === 401 || response.status === 403 ? 'File unavailable or conversation access denied.' : 'Files service is unavailable.'); }
+  if (!response.ok) {
+    let detail = null;
+    try {
+      const text = await response.clone().text();
+      const parsed = text ? JSON.parse(text) : null;
+      detail = parsed && typeof parsed.error === 'string' ? parsed.error : null;
+    } catch {}
+    await response.body?.cancel();
+    if (response.status === 429) {
+      throw new Error(detail || 'This scope has reached its shared download allowance. Downloads resume when the allowance resets.');
+    }
+    throw new Error(response.status === 401 || response.status === 403 ? 'File unavailable or conversation access denied.' : 'Files service is unavailable.');
+  }
   const reader = response.body?.getReader(); const chunks = []; let size = 0;
   if (reader) while (true) {
     const {value,done} = await reader.read(); if (done) break;

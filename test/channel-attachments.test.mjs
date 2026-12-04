@@ -35,6 +35,33 @@ test("authorized upload, resolve, and download use immutable trusted metadata", 
   assert.equal(calls.at(-1).attachmentId, uploaded.id);
 });
 
+test("managed download admits exact verified bytes before releasing them", async () => {
+  const { root, allowed } = await fixture();
+  const admissions = [];
+  const store = createAttachmentStore({
+    root,
+    authorize: async request => ({ authorized: allowed.has(request.principal?.sub), channelId: request.channelId }),
+    admitDownload: async request => { admissions.push(request); }
+  });
+  const uploaded = await store.upload({ principal: principal("alice"), channelId: "room", name: "x.txt", data: data("hello") });
+  const result = await store.download({ principal: principal("alice"), channelId: "room", id: uploaded.id });
+  assert.equal(result.body, data("hello"));
+  assert.equal(admissions.length, 1);
+  assert.deepEqual({channelId: admissions[0].channelId, attachmentId: admissions[0].attachmentId, bytes: admissions[0].bytes, userId: admissions[0].userId}, {channelId:"room", attachmentId:uploaded.id, bytes:5, userId:"alice"});
+  assert.equal(admissions[0].sha256, createHash("sha256").update("hello").digest("hex"));
+});
+
+test("admission denial prevents channel bytes from being returned", async () => {
+  const { root, allowed } = await fixture();
+  const store = createAttachmentStore({
+    root,
+    authorize: async request => ({ authorized: allowed.has(request.principal?.sub), channelId: request.channelId }),
+    admitDownload: async () => { const e = new Error("cap"); e.statusCode = 429; throw e; }
+  });
+  const uploaded = await store.upload({ principal: principal("alice"), channelId: "room", name: "x.txt", data: data("hello") });
+  await assert.rejects(store.download({ principal: principal("alice"), channelId: "room", id: uploaded.id }), error => error.statusCode === 429);
+});
+
 test("authorization is required and fails closed for outsiders or removed members", async () => {
   const { root, store, allowed } = await fixture();
   assert.throws(() => createAttachmentStore({ root }), /authorization callback is required/);

@@ -1,4 +1,4 @@
-import {filesConnection, createRemoteAttachmentStore, serviceJson} from './files-connection.mjs';
+import {filesConnection, createRemoteAttachmentStore, serviceJson, admitChannelDownload} from './files-connection.mjs';
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { homedir } from 'node:os';
@@ -38,9 +38,10 @@ export async function channelFilesService(home = defaultHome()) {
   if (connection.backend === 'cloud') return createRemoteAttachmentStore(connection.url);
   if (!connection.chatUrl && !await installedChat(home)) throw new Error('Configure a Chat connection or install Chat on this VM.');
   const root = process.env.FILES_ATTACHMENTS_ROOT || join(process.env.CLOUD_STATE_DIR || join(home, 'apps'), 'files', 'channel-attachments');
-  return createAttachmentStore({ root, authorize: async ({principal, channelId, attachmentId}) => {
+  const store = createAttachmentStore({ root, authorize: async ({principal, channelId, attachmentId}) => {
     const result = await chatCommand(home, 'attachment-access', principal, {channelId, attachmentId});
     if (result.error || result.authorized !== true || result.channelId !== channelId || result.userId !== (principal.sub || principal.id)) throw new Error('Conversation or attachment not found, or you are no longer a member.');
     return result;
-  }});
+  }, admitDownload: connection.managed ? request => admitChannelDownload(connection, request) : undefined});
+  return store;
 }

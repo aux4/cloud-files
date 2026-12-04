@@ -28,9 +28,11 @@ try {
     if (result.error) throw new Error('Could not publish attachment');
   } else throw new Error('Unknown attachment action');
   return result;
-} catch {
+} catch (error) {
   // No paths, internal errors, or filesystem details are exposed to the browser.
-  return {statusCode:403,headers:{'Content-Type':'application/json','Cache-Control':'private, no-store'},body:JSON.stringify({error:'Attachment unavailable. Check conversation access and the file size (6 MB maximum).'})};
+  const statusCode = Number.isInteger(error?.statusCode) ? error.statusCode : 403;
+  const message = error?.publicMessage || 'Attachment unavailable. Check conversation access and the file size (6 MB maximum).';
+  return {statusCode,headers:{'Content-Type':'application/json','Cache-Control':'private, no-store'},body:JSON.stringify({error:message})};
 }
 
 }

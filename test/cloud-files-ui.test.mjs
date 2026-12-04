@@ -71,6 +71,60 @@ test("file rows expose an encoded authenticated download link", () => {
   assert.match(rendered, /reports%2FQ3%20report\.pdf/);
 });
 
+test("large personal downloads reassemble bounded ranges into the browser save stream", async () => {
+  const browser = component();
+  const originalFetch = globalThis.fetch;
+  const originalPicker = globalThis.showSaveFilePicker;
+  const ranges = [];
+  const writes = [];
+  globalThis.showSaveFilePicker = async () => ({ createWritable: async () => ({
+    write: async bytes => writes.push(Buffer.from(bytes).toString()),
+    close: async () => {},
+    abort: async () => {}
+  }) });
+  globalThis.fetch = async (_url, options) => {
+    ranges.push({ range: options.headers.Range, ifRange: options.headers["If-Range"], ifMatch: options.headers["If-Match"] });
+    const start = ranges.length === 1 ? 0 : 3;
+    return new Response(start === 0 ? "abc" : "def", {
+      status: 206,
+      headers: { "Content-Range": `bytes ${start}-${start + 2}/6`, ETag: '"version-1"', "Content-Length": "3" }
+    });
+  };
+  try {
+    await browser._download({ name: "large.bin", path: "large.bin" }, { preventDefault() {} });
+    assert.deepEqual(ranges, [{ range: "bytes=0-1048575", ifRange: undefined, ifMatch: undefined }, { range: "bytes=3-1048578", ifRange: '"version-1"', ifMatch: '"version-1"' }]);
+    assert.deepEqual(writes, ["abc", "def"]);
+    assert.match(browser._message, /downloaded/);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalPicker === undefined) delete globalThis.showSaveFilePicker;
+    else globalThis.showSaveFilePicker = originalPicker;
+  }
+});
+
+test("empty personal files use one un-ranged request", async () => {
+  const browser = component();
+  const originalFetch = globalThis.fetch;
+  const originalPicker = globalThis.showSaveFilePicker;
+  let calls = 0;
+  let closed = false;
+  globalThis.showSaveFilePicker = async () => ({ createWritable: async () => ({ write: async () => {}, close: async () => { closed = true; }, abort: async () => {} }) });
+  globalThis.fetch = async (_url, options) => {
+    calls++;
+    assert.equal(options.headers, undefined);
+    return new Response("", { status: 200 });
+  };
+  try {
+    await browser._download({ name: "empty.bin", path: "empty.bin", size: 0 }, { preventDefault() {} });
+    assert.equal(calls, 1);
+    assert.equal(closed, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalPicker === undefined) delete globalThis.showSaveFilePicker;
+    else globalThis.showSaveFilePicker = originalPicker;
+  }
+});
+
 test("search and sorting do not mutate the folder listing", () => {
   const browser = component();
   const items = [
