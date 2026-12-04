@@ -2,7 +2,7 @@
   "scope": "aux4",
   "name": "cloud-files",
   "repository": "public",
-  "version": "0.1.28",
+  "version": "0.1.29",
   "type": "cloud",
   "private": false,
   "cloud": {
